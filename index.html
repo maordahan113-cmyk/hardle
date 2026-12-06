@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>HERADLE</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; background: #111; color: #eee; font-family: Arial, Helvetica, sans-serif; }
+  header { text-align: center; padding: 28px 10px 6px; }
+  h1 { margin: 0 0 8px; font-size: 32px; letter-spacing: 1px; }
+  .sub { font-size: 15px; color: #ccc; }
+  .layout { display: grid; grid-template-columns: 200px 1fr 200px; gap: 24px; padding: 20px 40px; align-items: start; }
+  .panel { background: #1b1b1b; border: 1px solid #333; border-radius: 6px; padding: 14px; font-size: 13px; }
+  .panel h3 { margin: 0 0 10px; padding-bottom: 8px; border-bottom: 1px solid #333; font-size: 15px; }
+  .panel ul { list-style: none; margin: 0; padding: 0; }
+  .panel li { padding: 3px 0; color: #ccc; }
+  .level { display: flex; justify-content: space-between; align-items: center; padding: 8px 10px !important; margin-bottom: 6px; border-radius: 5px; background: #262626; cursor: pointer; border: 1px solid transparent; }
+  .level:hover { background: #303030; }
+  .level.active { border-color: #ddd; }
+  .level.solved .st { color: #4caf50; }
+  .st { font-size: 14px; }
+  .center { min-width: 0; }
+  .status { text-align: center; border: 1px dashed #555; padding: 10px; margin: 0 auto 18px; max-width: 640px; font-size: 14px; }
+  .pwbox input { padding: 6px 8px; background: #222; border: 1px solid #555; color: #eee; border-radius: 3px; }
+  button { cursor: pointer; padding: 6px 12px; border-radius: 3px; border: 1px solid #888; background: #e8e8e8; color: #111; font-size: 13px; }
+  .err { color: #f44336; margin-left: 6px; }
+  .guessrow { display: flex; justify-content: center; gap: 6px; margin-bottom: 18px; position: relative; }
+  .acwrap { position: relative; }
+  #guessInput { width: 260px; padding: 9px 10px; font-size: 14px; border: 2px solid #fff; border-radius: 3px; background: #111; color: #eee; }
+  #guessInput:disabled { opacity: .4; }
+  #ac { position: absolute; top: 100%; left: 0; right: 0; background: #1e1e1e; border: 1px solid #444; max-height: 240px; overflow-y: auto; z-index: 10; display: none; }
+  #ac div { padding: 7px 10px; cursor: pointer; font-size: 13px; }
+  #ac div small { color: #888; margin-left: 6px; }
+  #ac div.sel, #ac div:hover { background: #333; }
+  .board { overflow-x: auto; }
+  table { border-collapse: separate; border-spacing: 6px; margin: 0 auto; }
+  th { background: #2b2b2b; font-weight: normal; font-size: 13px; padding: 9px 6px; border-radius: 5px; width: 92px; }
+  th.num { background: none; width: 20px; color: #888; }
+  td { text-align: center; font-size: 12.5px; padding: 8px 4px; border-radius: 5px; height: 52px; width: 92px; animation: flip .4s ease both; }
+  td.num { background: none; color: #888; width: 20px; }
+  .g { background: #2e7d32; } .y { background: #b8860b; } .r { background: #8e2424; } .n { background: #444; }
+  .arrow { display: block; font-size: 15px; }
+  @keyframes flip { from { transform: rotateX(90deg); opacity: 0; } to { transform: none; opacity: 1; } }
+  .win { text-align: center; background: #1f3d22; border: 1px solid #4caf50; border-radius: 6px; padding: 12px; margin: 0 auto 16px; max-width: 520px; }
+  .legend { text-align: center; font-size: 12px; color: #aaa; margin-top: 18px; }
+  .legend span { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: middle; margin: 0 4px 0 12px; }
+  @media (max-width: 900px) { .layout { grid-template-columns: 1fr; padding: 16px; } .side-left { order: 3; } .side-right { order: 1; } .center { order: 2; } }
+</style>
+</head>
+<body>
+<header>
+  <h1>HERADLE</h1>
+  <div class="sub">Guess the character</div>
+</header>
+
+<div class="layout">
+  <aside class="panel side-left">
+    <h3>Series Included:</h3>
+    <ul id="seriesList"></ul>
+  </aside>
+
+  <main class="center">
+    <div class="status" id="status"></div>
+    <div id="winBox"></div>
+    <div class="guessrow">
+      <div class="acwrap">
+        <input id="guessInput" placeholder="Type character name" autocomplete="off" disabled>
+        <div id="ac"></div>
+      </div>
+      <button id="guessBtn" disabled>Guess</button>
+    </div>
+    <div class="board">
+      <table>
+        <thead><tr><th class="num">#</th><th>Name</th><th>Series</th><th>Age</th><th>Height (cm)</th><th>Sex</th><th>Hair</th><th>Eyes</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+    <div class="legend">
+      <span class="g"></span>Correct <span class="y"></span>Partial / close <span class="r"></span>Wrong <span class="n"></span>Unknown
+      &nbsp;·&nbsp; ↑ the answer is higher, ↓ the answer is lower
+    </div>
+  </main>
+
+  <aside class="panel side-right">
+    <h3>Levels</h3>
+    <ul id="levelList"></ul>
+  </aside>
+</div>
+
+<script>
+// [name, series, age, height cm, sex, hair, eyes, aliases]  — null = unknown
+const C = [
+  // Petting a Dog
+  ["The Dog","Petting a Dog",null,null,"Male","Red","Black",["dog","כלב"]],
+  // Avatar
+  ["Aang","Avatar: The Last Airbender",12,137,"Male","None","Grey"],
+  ["Katara","Avatar: The Last Airbender",14,152,"Female","Brown","Blue"],
+  ["Sokka","Avatar: The Last Airbender",15,165,"Male","Brown","Blue"],
+  ["Zuko","Avatar: The Last Airbender",16,173,"Male","Black","Gold"],
+  ["Toph Beifong","Avatar: The Last Airbender",12,140,"Female","Black","Green"],
+  ["Iroh","Avatar: The Last Airbender",59,165,"Male","Grey","Gold"],
+  ["Azula","Avatar: The Last Airbender",14,163,"Female","Black","Gold"],
+  ["Mai","Avatar: The Last Airbender",15,165,"Female","Black","Gold"],
+  ["Ty Lee","Avatar: The Last Airbender",14,157,"Female","Brown","Grey"],
+  ["Suki","Avatar: The Last Airbender",15,160,"Female","Brown","Blue"],
+  ["Ozai","Avatar: The Last Airbender",46,180,"Male","Black","Gold"],
+  // My Hero Academia
+  ["Izuku Midoriya","My Hero Academia",16,166,"Male","Green","Green",["deku"]],
+  ["Katsuki Bakugo","My Hero Academia",16,172,"Male","Blonde","Red"],
+  ["Shoto Todoroki","My Hero Academia",16,176,"Male","White/Red","Grey/Blue"],
+  ["Ochaco Uraraka","My Hero Academia",16,156,"Female","Brown","Brown"],
+  ["Tenya Iida","My Hero Academia",16,179,"Male","Blue","Blue"],
+  ["All Might","My Hero Academia",49,220,"Male","Blonde","Blue"],
+  ["Shota Aizawa","My Hero Academia",30,183,"Male","Black","Black"],
+  ["Eijiro Kirishima","My Hero Academia",16,170,"Male","Red","Red"],
+  ["Tsuyu Asui","My Hero Academia",16,150,"Female","Green","Black"],
+  ["Momo Yaoyorozu","My Hero Academia",16,173,"Female","Black","Black"],
+  ["Tomura Shigaraki","My Hero Academia",21,175,"Male","White","Red"],
+  ["Dabi","My Hero Academia",24,176,"Male","Black","Blue"],
+  ["Hawks","My Hero Academia",22,172,"Male","Blonde","Gold"],
+  ["Endeavor","My Hero Academia",46,195,"Male","Red","Blue"],
+  ["Himiko Toga","My Hero Academia",17,157,"Female","Blonde","Gold"],
+  // Re:Zero
+  ["Subaru Natsuki","Re:Zero",17,173,"Male","Black","Black"],
+  ["Emilia","Re:Zero",18,164,"Female","Silver","Purple"],
+  ["Rem","Re:Zero",17,154,"Female","Blue","Blue"],
+  ["Ram","Re:Zero",17,154,"Female","Pink","Red"],
+  ["Beatrice","Re:Zero",400,135,"Female","Blonde","Blue"],
+  ["Roswaal L Mathers","Re:Zero",null,186,"Male","Blue","Blue/Gold"],
+  ["Otto Suwen","Re:Zero",20,178,"Male","Grey","Grey",["otto","אוטו"]],
+  ["Reinhard van Astrea","Re:Zero",19,185,"Male","Red","Blue"],
+  ["Felt","Re:Zero",15,151,"Female","Blonde","Red"],
+  ["Garfiel Tinsel","Re:Zero",14,163,"Male","Blonde","Green"],
+  ["Crusch Karsten","Re:Zero",20,168,"Female","Green","Gold"],
+  ["Wilhelm van Astrea","Re:Zero",61,180,"Male","White","Blue"],
+  ["Priscilla Barielle","Re:Zero",19,166,"Female","Orange","Red"],
+  ["Echidna","Re:Zero",null,165,"Female","White","Black"],
+  // One Piece
+  ["Monkey D. Luffy","One Piece",19,174,"Male","Black","Black",["luffy"]],
+  ["Roronoa Zoro","One Piece",21,181,"Male","Green","Grey",["zoro","זורו"]],
+  ["Nami","One Piece",20,170,"Female","Orange","Brown"],
+  ["Usopp","One Piece",19,176,"Male","Black","Black"],
+  ["Sanji","One Piece",21,180,"Male","Blonde","Blue"],
+  ["Tony Tony Chopper","One Piece",17,90,"Male","Brown","Black"],
+  ["Nico Robin","One Piece",30,188,"Female","Black","Blue"],
+  ["Franky","One Piece",36,240,"Male","Blue","Black"],
+  ["Brook","One Piece",90,277,"Male","Black","None"],
+  ["Jinbe","One Piece",46,301,"Male","Black","Black"],
+  ["Trafalgar Law","One Piece",26,191,"Male","Black","Grey"],
+  ["Shanks","One Piece",39,199,"Male","Red","Black"],
+  ["Portgas D. Ace","One Piece",20,185,"Male","Black","Black",["ace"]],
+  ["Boa Hancock","One Piece",31,191,"Female","Black","Blue"],
+  ["Buggy","One Piece",39,192,"Male","Blue","Black"],
+  // Naruto
+  ["Naruto Uzumaki","Naruto",17,166,"Male","Blonde","Blue"],
+  ["Sasuke Uchiha","Naruto",17,168,"Male","Black","Black"],
+  ["Sakura Haruno","Naruto",16,161,"Female","Pink","Green"],
+  ["Kakashi Hatake","Naruto",30,181,"Male","Silver","Black"],
+  ["Itachi Uchiha","Naruto",21,178,"Male","Black","Black"],
+  ["Gaara","Naruto",17,166,"Male","Red","Green"],
+  ["Hinata Hyuga","Naruto",16,160,"Female","Blue","Purple"],
+  ["Shikamaru Nara","Naruto",17,170,"Male","Black","Brown"],
+  ["Rock Lee","Naruto",17,172,"Male","Black","Black"],
+  ["Jiraiya","Naruto",54,191,"Male","White","Black"],
+  ["Tsunade","Naruto",54,163,"Female","Blonde","Brown"],
+  ["Orochimaru","Naruto",54,179,"Male","Black","Gold"],
+  ["Neji Hyuga","Naruto",17,172,"Male","Brown","Purple"],
+  ["Madara Uchiha","Naruto",null,179,"Male","Black","Black"],
+  // Hunter x Hunter
+  ["Gon Freecss","Hunter x Hunter",12,154,"Male","Black","Brown"],
+  ["Killua Zoldyck","Hunter x Hunter",12,158,"Male","White","Blue"],
+  ["Kurapika","Hunter x Hunter",17,171,"Male","Blonde","Grey"],
+  ["Leorio Paradinight","Hunter x Hunter",19,193,"Male","Black","Black"],
+  ["Hisoka Morow","Hunter x Hunter",28,187,"Male","Red","Gold"],
+  ["Chrollo Lucilfer","Hunter x Hunter",26,177,"Male","Black","Black"],
+  ["Isaac Netero","Hunter x Hunter",120,165,"Male","White","Black"],
+  ["Illumi Zoldyck","Hunter x Hunter",24,185,"Male","Black","Black"],
+  ["Biscuit Krueger","Hunter x Hunter",57,148,"Female","Blonde","Pink"],
+  ["Meruem","Hunter x Hunter",0,170,"Male","None","Green"],
+  ["Kite","Hunter x Hunter",null,190,"Male","White","Black"],
+  // Haikyuu
+  ["Shoyo Hinata","Haikyuu!!",16,163,"Male","Orange","Brown"],
+  ["Tobio Kageyama","Haikyuu!!",16,181,"Male","Black","Blue"],
+  ["Kei Tsukishima","Haikyuu!!",16,188,"Male","Blonde","Gold"],
+  ["Tadashi Yamaguchi","Haikyuu!!",16,179,"Male","Green","Brown"],
+  ["Daichi Sawamura","Haikyuu!!",18,176,"Male","Brown","Brown"],
+  ["Koshi Sugawara","Haikyuu!!",18,174,"Male","Grey","Brown"],
+  ["Asahi Azumane","Haikyuu!!",18,184,"Male","Brown","Brown"],
+  ["Yu Nishinoya","Haikyuu!!",17,159,"Male","Black/Blonde","Brown"],
+  ["Ryunosuke Tanaka","Haikyuu!!",17,177,"Male","Black","Brown"],
+  ["Toru Oikawa","Haikyuu!!",18,184,"Male","Brown","Brown"],
+  ["Kenma Kozume","Haikyuu!!",16,169,"Male","Blonde/Black","Gold"],
+  ["Tetsuro Kuroo","Haikyuu!!",18,188,"Male","Black","Gold"],
+  ["Kotaro Bokuto","Haikyuu!!",18,185,"Male","Grey/Black","Gold"],
+  ["Wakatoshi Ushijima","Haikyuu!!",18,189,"Male","Green","Green"],
+  ["Kiyoko Shimizu","Haikyuu!!",18,168,"Female","Black","Blue"],
+  // Tower of God
+  ["Twenty-Fifth Bam","Tower of God",null,167,"Male","Brown","Gold",["bam"]],
+  ["Khun Aguero Agnis","Tower of God",null,175,"Male","Blue","Blue",["khun"]],
+  ["Rak Wraithraiser","Tower of God",null,210,"Male","None","Gold",["rak"]],
+  ["Rachel","Tower of God",null,163,"Female","Blonde","Brown"],
+  ["Endorsi Jahad","Tower of God",null,170,"Female","Pink","Purple",["endorsi zahard"]],
+  ["Yuri Zahard","Tower of God",null,170,"Female","Red","Gold",["yuri","yuri jahad","יורי"]],
+  ["Evan Edrok","Tower of God",null,null,"Male","Black","Black"],
+  ["Hwa Ryun","Tower of God",null,168,"Female","Red","Red"],
+  ["Anaak Jahad","Tower of God",null,165,"Female","Black","Gold"],
+  ["Ha Yuri","Tower of God",null,null,"Female","Black","Black"],
+  ["Lero-Ro","Tower of God",null,175,"Male","Blonde","Black"],
+  ["Headon","Tower of God",null,null,"Male","None","Red"],
+  // Dragon Ball Super
+  ["Goku","Dragon Ball Super",43,175,"Male","Black","Black"],
+  ["Vegeta","Dragon Ball Super",48,164,"Male","Black","Black"],
+  ["Gohan","Dragon Ball Super",23,176,"Male","Black","Black"],
+  ["Piccolo","Dragon Ball Super",26,226,"Male","None","Black",["פיקולו"]],
+  ["Beerus","Dragon Ball Super",null,175,"Male","None","Gold"],
+  ["Whis","Dragon Ball Super",null,190,"Male","White","Purple"],
+  ["Future Trunks","Dragon Ball Super",30,170,"Male","Purple","Blue",["trunks"]],
+  ["Frieza","Dragon Ball Super",null,158,"Male","None","Red"],
+  ["Jiren","Dragon Ball Super",null,226,"Male","None","Black"],
+  ["Krillin","Dragon Ball Super",44,153,"Male","Black","Black"],
+  ["Bulma","Dragon Ball Super",47,165,"Female","Blue","Blue"],
+  ["Android 18","Dragon Ball Super",null,169,"Female","Blonde","Blue"],
+  ["Android 17","Dragon Ball Super",null,175,"Male","Black","Blue"],
+  ["Hit","Dragon Ball Super",null,200,"Male","None","Gold"],
+].map(a => ({name:a[0], series:a[1], age:a[2], height:a[3], sex:a[4], hair:a[5], eyes:a[6], aliases:a[7]||[]}));
+
+// Targets are stored encoded with each level's password (not readable in plain text)
+const LEVELS = ["IAgQEBgDHQ==","Og4ACgIHAFI/AxoO","OwYJWSUcFg==","KgUXCFIpEQ0AABc=","PxsCH08lBRgTHg=="];
+
+const $ = id => document.getElementById(id);
+const norm = s => s.toLowerCase().replace(/[^a-z0-9֐-׿]/g, "");
+function decode(b64, pw) {
+  try {
+    const bytes = atob(b64);
+    let out = "";
+    for (let i = 0; i < bytes.length; i++) out += String.fromCharCode(bytes.charCodeAt(i) ^ pw.charCodeAt(i % pw.length));
+    return out;
+  } catch { return null; }
+}
+
+// ---------- state ----------
+let state = { pw: {}, guesses: {}, solved: {} };
+try { const s = JSON.parse(localStorage.getItem("heradle")); if (s) state = Object.assign(state, s); } catch {}
+const save = () => { try { localStorage.setItem("heradle", JSON.stringify(state)); } catch {} };
+let current = null;
+const target = lvl => { const pw = state.pw[lvl]; if (!pw) return null; const n = decode(LEVELS[lvl], pw); return C.find(c => c.name === n) || null; };
+
+// ---------- render ----------
+function renderSeries() {
+  [...new Set(C.map(c => c.series))].sort().forEach(s => { const li = document.createElement("li"); li.textContent = s; $("seriesList").appendChild(li); });
+}
+function renderLevels() {
+  const ul = $("levelList"); ul.innerHTML = "";
+  LEVELS.forEach((_, i) => {
+    const li = document.createElement("li");
+    li.className = "level" + (current === i ? " active" : "") + (state.solved[i] ? " solved" : "");
+    const icon = state.solved[i] ? "✔" : state.pw[i] ? "🔓" : "🔒";
+    li.innerHTML = `<span>Level ${i + 1}</span><span class="st">${icon}</span>`;
+    li.onclick = () => selectLevel(i);
+    ul.appendChild(li);
+  });
+}
+function selectLevel(i) {
+  current = i; renderLevels(); $("rows").innerHTML = ""; $("winBox").innerHTML = "";
+  if (!state.pw[i]) {
+    $("status").innerHTML = `<span class="pwbox">Level ${i + 1} is locked — enter password: <input id="pw" type="password"> <button id="pwBtn">Unlock</button><span class="err" id="pwErr"></span></span>`;
+    setInput(false);
+    const tryPw = () => {
+      const pw = $("pw").value.trim();
+      const n = pw && decode(LEVELS[i], pw);
+      if (n && C.some(c => c.name === n)) { state.pw[i] = pw; save(); selectLevel(i); }
+      else $("pwErr").textContent = "Wrong password";
+    };
+    $("pwBtn").onclick = tryPw; $("pw").onkeydown = e => { if (e.key === "Enter") tryPw(); }; $("pw").focus();
+    return;
+  }
+  $("status").textContent = `Level ${i + 1} — guesses: ${(state.guesses[i] || []).length}`;
+  (state.guesses[i] || []).forEach((n, k) => addRow(C.find(c => c.name === n), k + 1, false));
+  if (state.solved[i]) showWin(); else { setInput(true); $("guessInput").focus(); }
+}
+function setInput(on) { $("guessInput").disabled = !on; $("guessBtn").disabled = !on; $("guessInput").value = ""; hideAc(); }
+
+function cmpText(a, b) {
+  if (a == null || b == null) return "n";
+  if (a === b) return "g";
+  const A = a.split("/"), B = b.split("/");
+  return A.some(x => B.includes(x)) ? "y" : "r";
+}
+function cmpNum(g, t, closeRange) {
+  if (g == null || t == null) return { c: "n", a: "" };
+  if (g === t) return { c: "g", a: "" };
+  return { c: Math.abs(g - t) <= closeRange ? "y" : "r", a: t > g ? "↑" : "↓" };
+}
+function addRow(g, num, animate = true) {
+  const t = target(current);
+  const tr = document.createElement("tr");
+  const cell = (txt, cls, arrow = "") => `<td class="${cls}">${txt}${arrow ? `<span class="arrow">${arrow}</span>` : ""}</td>`;
+  const age = cmpNum(g.age, t.age, 5), h = cmpNum(g.height, t.height, 10);
+  tr.innerHTML = `<td class="num">${num}</td>`
+    + cell(g.name, g.name === t.name ? "g" : "r")
+    + cell(g.series, g.series === t.series ? "g" : "r")
+    + cell(g.age ?? "?", age.c, age.a)
+    + cell(g.height ?? "?", h.c, h.a)
+    + cell(g.sex, cmpText(g.sex, t.sex))
+    + cell(g.hair, cmpText(g.hair, t.hair))
+    + cell(g.eyes, cmpText(g.eyes, t.eyes));
+  if (animate) [...tr.children].forEach((td, k) => td.style.animationDelay = (k * 0.12) + "s");
+  else [...tr.children].forEach(td => td.style.animation = "none");
+  $("rows").prepend(tr);
+}
+function showWin() {
+  const t = target(current), n = (state.guesses[current] || []).length;
+  $("winBox").innerHTML = `<div class="win">🎉 Correct! It was <b>${t.name}</b> (${t.series}) — solved in ${n} guess${n > 1 ? "es" : ""}.
+    ${current < LEVELS.length - 1 ? `<br><button style="margin-top:8px" onclick="selectLevel(${current + 1})">Next level →</button>` : "<br>All levels done!"}</div>`;
+  setInput(false);
+}
+
+// ---------- guessing ----------
+function find(q) {
+  const n = norm(q); if (!n) return null;
+  return C.find(c => norm(c.name) === n || c.aliases.some(a => norm(a) === n));
+}
+function guess(name) {
+  if (current == null || state.solved[current]) return;
+  const g = find(name ?? $("guessInput").value);
+  if (!g) { $("guessInput").style.borderColor = "#f44336"; setTimeout(() => $("guessInput").style.borderColor = "", 600); return; }
+  const list = state.guesses[current] = state.guesses[current] || [];
+  if (list.includes(g.name)) { $("guessInput").value = ""; hideAc(); return; }
+  list.push(g.name);
+  addRow(g, list.length);
+  $("status").textContent = `Level ${current + 1} — guesses: ${list.length}`;
+  $("guessInput").value = ""; hideAc();
+  if (g.name === target(current).name) { state.solved[current] = true; renderLevels(); setTimeout(showWin, 1000); }
+  save();
+}
+
+// ---------- autocomplete ----------
+let acItems = [], acSel = -1;
+function hideAc() { $("ac").style.display = "none"; acItems = []; acSel = -1; }
+function showAc() {
+  const n = norm($("guessInput").value);
+  if (!n) return hideAc();
+  const used = state.guesses[current] || [];
+  acItems = C.filter(c => !used.includes(c.name) && (norm(c.name).includes(n) || c.aliases.some(a => norm(a).includes(n)))).slice(0, 8);
+  if (!acItems.length) return hideAc();
+  acSel = 0;
+  $("ac").innerHTML = acItems.map((c, k) => `<div data-k="${k}" class="${k === 0 ? "sel" : ""}">${c.name}<small>${c.series}</small></div>`).join("");
+  $("ac").style.display = "block";
+  [...$("ac").children].forEach(d => d.onmousedown = e => { e.preventDefault(); guess(acItems[+d.dataset.k].name); });
+}
+$("guessInput").addEventListener("input", showAc);
+$("guessInput").addEventListener("blur", () => setTimeout(hideAc, 100));
+$("guessInput").addEventListener("keydown", e => {
+  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+    if (!acItems.length) return; e.preventDefault();
+    acSel = (acSel + (e.key === "ArrowDown" ? 1 : -1) + acItems.length) % acItems.length;
+    [...$("ac").children].forEach((d, k) => d.classList.toggle("sel", k === acSel));
+  } else if (e.key === "Enter") {
+    guess(acItems.length && acSel >= 0 ? acItems[acSel].name : undefined);
+  } else if (e.key === "Escape") hideAc();
+});
+$("guessBtn").onclick = () => guess(acItems.length && acSel >= 0 ? acItems[acSel].name : undefined);
+
+renderSeries(); renderLevels();
+$("status").textContent = "Choose a level on the right to start";
+</script>
+</body>
+</html>
